@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Image from "next/image";
+import { FleetImage } from "@/components/site/fleet-image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -122,12 +122,12 @@ const vehicle = await getVehicleBySlug(slug);
         <div className="grid gap-10 lg:grid-cols-[1.55fr_1fr] lg:gap-12">
           <div>
             <div className="relative aspect-[16/10] overflow-hidden rounded-3xl bg-ink-100">
-              <Image
+              <FleetImage
                 src={vehicle.imageUrl}
                 alt={vehicle.name}
-                fill
+
                 priority
-                sizes="(max-width: 1024px) 92vw, 60vw"
+                sizes="(max-width: 1023px) 92vw, (max-width: 1280px) 58vw, 740px"
                 className="object-cover"
               />
               <div className="absolute top-4 left-4 flex gap-2">

@@ -141,8 +141,8 @@ export function Deals({ initial, initialTotal }: { initial: VehicleCardData[]; i
               loading && "opacity-60",
             )}
           >
-            {items.map((v, i) => (
-              <VehicleCard key={v.slug} vehicle={v} priority={i < 4} />
+            {items.map((v) => (
+              <VehicleCard key={v.slug} vehicle={v} />
             ))}
             {loading && !items.length
               ? Array.from({ length: 4 }, (_, i) => (

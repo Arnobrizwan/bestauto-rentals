@@ -1,4 +1,4 @@
-import Image from "next/image";
+import { FleetImage } from "@/components/site/fleet-image";
 
 import { AiMatcher } from "@/components/site/ai-matcher";
 import { Deals } from "@/components/site/deals";
@@ -157,12 +157,12 @@ export default async function HomePage() {
 
             <div className="relative">
               <div className="relative aspect-[4/3] overflow-hidden rounded-3xl rounded-tr-[80px] bg-ink-100 lg:aspect-[5/4]">
-                <Image
+                <FleetImage
                   src="https://images.unsplash.com/photo-1630826362226-a509049bcdbf"
                   alt="A Toyota Land Cruiser Prado from the Best Auto fleet"
-                  fill
+
                   priority
-                  sizes="(max-width: 1024px) 92vw, 52vw"
+                  sizes="(max-width: 1023px) 92vw, (max-width: 1280px) 47vw, 620px"
                   className="object-cover"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-ink-950/25 to-transparent" />

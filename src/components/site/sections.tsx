@@ -1,4 +1,4 @@
-import Image from "next/image";
+import { FleetImage } from "@/components/site/fleet-image";
 import Link from "next/link";
 
 const STEPS = [
@@ -104,10 +104,10 @@ export function WhyChooseUs() {
         <div className="mt-14 grid items-center gap-12 lg:grid-cols-2 lg:gap-20">
           <div className="relative" data-reveal>
             <div className="relative aspect-[4/3] overflow-hidden rounded-3xl bg-ink-100">
-              <Image
+              <FleetImage
                 src="https://images.unsplash.com/photo-1627395427294-d01af2f943ac"
                 alt="A Honda Vezel from the Best Auto fleet at the Gulshan branch"
-                fill
+
                 sizes="(max-width: 1024px) 90vw, 45vw"
                 className="object-cover"
               />

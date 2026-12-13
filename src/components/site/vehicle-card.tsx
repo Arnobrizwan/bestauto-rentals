@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import { FleetImage } from "@/components/site/fleet-image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useSyncExternalStore } from "react";
@@ -190,11 +190,11 @@ export function VehicleCard({
 
       <Link href={href} className="mt-4 block px-5" tabIndex={-1} aria-hidden>
         <div className="relative aspect-[16/10] overflow-hidden rounded-xl bg-ink-50">
-          <Image
+          <FleetImage
             src={vehicle.imageUrl}
             alt=""
-            fill
-            sizes="(max-width: 640px) 90vw, (max-width: 1024px) 45vw, 24vw"
+
+            sizes="(max-width: 639px) 82vw, (max-width: 1023px) 42vw, (max-width: 1280px) 23vw, 275px"
             priority={priority}
             className="object-cover transition-transform duration-700 group-hover:scale-[1.06]"
           />

@@ -143,7 +143,7 @@ export default async function CarsPage({ searchParams }: { searchParams: SearchP
             ) : (
               <div className="mt-6 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
                 {cards.map((v, i) => (
-                  <VehicleCard key={v.slug} vehicle={v} priority={i < 3} />
+                  <VehicleCard key={v.slug} vehicle={v} priority={i === 0} />
                 ))}
               </div>
             )}

@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import { FleetImage } from "@/components/site/fleet-image";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -172,10 +172,10 @@ export function AiMatcher() {
                   )}
                 >
                   <div className="relative aspect-[16/10]">
-                    <Image
+                    <FleetImage
                       src={pick.imageUrl}
                       alt={pick.name}
-                      fill
+
                       sizes="(max-width: 768px) 90vw, 30vw"
                       className="object-cover"
                     />

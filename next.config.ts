@@ -31,7 +31,7 @@ const nextConfig: NextConfig = {
       `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`,
       // Tailwind and Next both inject style elements at runtime.
       "style-src 'self' 'unsafe-inline'",
-      // Fleet photography is remote; data: and blob: cover the optimiser.
+      // Bundled photos are local; custom fleet images can still use Unsplash.
       "img-src 'self' data: blob: https://images.unsplash.com",
       "font-src 'self' data:",
       `connect-src 'self'${dev ? " ws: wss:" : ""}`,
@@ -43,6 +43,10 @@ const nextConfig: NextConfig = {
     ].join("; ");
 
     return [
+      {
+        source: "/fleet-v1/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
       {
         source: "/:path*",
         headers: [
