@@ -30,6 +30,21 @@ describe("exact rental windows", () => {
       assert.deepEqual(parseRentalDates(phrase, now), range, phrase);
     }
   });
+  it("reads labelled dates separated by pickup times or full sentences", () => {
+    for (const phrase of [
+      "Show available cars in Dhaka Gulshan. Pickup 16 December 2026 at 10 AM, return 19 December 2026 at 10 AM.",
+      "Returning on Dec 19, 2026 at 10 AM. Pick up on 16 December at 10 AM.",
+      "Pick-up date: 2026-12-16 at 10 am. Drop-off date: December 19 at 10 am.",
+    ]) {
+      assert.deepEqual(parseRentalDates(phrase, now), range, phrase);
+      const slots = extractSlots([user(phrase)]);
+      assert.equal(slots.pickupDate, range.pickup);
+      assert.equal(slots.dropoffDate, range.dropoff);
+      assert.equal(slots.days, 3);
+    }
+    assert.deepEqual(parseRentalDates("Return 19 December 2026 at 10 AM", now), { pickup: range.dropoff });
+    assert.equal(parseRentalDates("Pickup 30 February 2027 at 10 AM. Return 2 March 2027 at 10 AM.", now)?.invalid, true);
+  });
   it("handles year boundaries and rejects impossible or backwards dates", () => {
     assert.deepEqual(parseRentalDates("December 30 to January 2, 2027", now), { pickup: "2026-12-30", dropoff: "2027-01-02", days: 3 });
     for (const invalid of ["February 30 to March 2, 2027", "2026-12-19 to 2026-12-16", "December 19 to 16, 2026", "2027-01-01 to 2027-04-15"]) {
