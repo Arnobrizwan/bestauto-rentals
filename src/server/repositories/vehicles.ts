@@ -6,6 +6,7 @@ import { db } from "@/server/db/client";
 import { bookings, vehicles, type Vehicle } from "@/server/db/schema";
 
 export type VehicleFilters = {
+  slug?: string;
   segment?: string;
   brand?: string;
   bodyType?: string;
@@ -29,6 +30,7 @@ export type VehicleWithStats = Vehicle & { bookingCount: number; revenue: number
 
 function buildWhere(f: VehicleFilters): SQL | undefined {
   const clauses: SQL[] = [];
+  if (f.slug) clauses.push(eq(vehicles.slug, f.slug));
   // "popular" is a sort, not a stored category — the Figma tab maps to ranking.
   if (f.segment && f.segment !== "all" && f.segment !== "popular") {
     clauses.push(eq(vehicles.segment, f.segment));

@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { makeRentalRange } from "@/ai/agents/rental-dates";
 import { EXTRA_PRICES, durationDiscount } from "@/lib/pricing";
 
 import { countOverlapping } from "@/server/repositories/bookings";
@@ -17,6 +18,9 @@ import { searchKnowledge } from "./knowledge";
 --------------------------------------------------------------------------- */
 
 const searchVehiclesInput = z.object({
+  slug: z.string().optional().describe("Exact requested vehicle slug, when known"),
+  pickupDate: z.string().optional().describe("Pick-up date in YYYY-MM-DD when checking a dated search"),
+  dropoffDate: z.string().optional().describe("Return date in YYYY-MM-DD; required with pick-up date"),
   query: z.string().optional().describe("Free text, e.g. 'cheap automatic hatchback'"),
   segment: z.enum(["small", "large", "exclusive", "popular", "all"]).optional(),
   // Up to 15: microbuses are a core category in Bangladesh, not an edge case.
@@ -127,7 +131,14 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
     switch (name) {
       case "search_vehicles": {
         const input = searchVehiclesInput.parse(rawInput ?? {});
+        const range = input.pickupDate && input.dropoffDate ? makeRentalRange(input.pickupDate, input.dropoffDate) : undefined;
+        if ((input.pickupDate || input.dropoffDate) && (!range || range.invalid)) {
+          return { ok: false, error: "Please provide a valid pick-up and return date." };
+        }
         const { items } = await listVehicles({
+          slug: input.slug,
+          availableFrom: range ? new Date(input.pickupDate!) : undefined,
+          availableTo: range ? new Date(input.dropoffDate!) : undefined,
           q: input.query,
           segment: input.segment,
           seatsMin: input.seatsMin,
@@ -165,12 +176,10 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
         const vehicle = await getVehicleBySlug(input.slug);
         if (!vehicle) return { ok: false, error: `No vehicle with slug "${input.slug}".` };
 
+        const range = makeRentalRange(input.pickupDate, input.dropoffDate);
+        if (range.invalid) return { ok: false, error: "Enter valid YYYY-MM-DD dates, return after pick-up, at most 90 days apart." };
         const pickup = new Date(input.pickupDate);
         const dropoff = new Date(input.dropoffDate);
-        if (Number.isNaN(pickup.getTime()) || Number.isNaN(dropoff.getTime())) {
-          return { ok: false, error: "Dates must be ISO format (YYYY-MM-DD)." };
-        }
-        if (dropoff <= pickup) return { ok: false, error: "Drop-off must be after pick-up." };
 
         const committed = await countOverlapping(vehicle.id, pickup, dropoff);
         const free = Math.max(0, vehicle.unitsTotal - committed);

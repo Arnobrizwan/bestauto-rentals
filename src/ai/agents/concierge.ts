@@ -2,6 +2,7 @@ import { describeEngine, resolveProviderForRequest, type AiMessage, type Content
 import { CONCIERGE_SYSTEM_V3 } from "@/ai/prompts";
 import { EXTRA_PRICES, TOOL_SPECS, durationDiscount, executeTool, type ToolContext } from "@/ai/tools";
 import { searchKnowledge } from "@/ai/tools/knowledge";
+import { addRentalDays, makeRentalRange, parseRentalDates } from "./rental-dates";
 import { BRANCHES } from "@/lib/taxonomy";
 import { formatCurrency } from "@/lib/utils";
 
@@ -17,6 +18,8 @@ export type ConciergeVehicleCard = {
   rating: number;
   segment: string;
   bodyType: string;
+  location?: string;
+  trip?: { pickup: string; dropoff: string; location?: string; total: number };
 };
 
 export type ConciergeReply = {
@@ -50,6 +53,7 @@ export type Slots = {
   days?: number;
   pickupDate?: string;
   dropoffDate?: string;
+  invalidDates?: true;
   location?: string;
   transmission?: "Automatic" | "Manual";
   fuel?: "Petrol" | "Octane" | "Hybrid" | "Diesel";
@@ -145,8 +149,27 @@ export function extractSlots(turns: ChatTurn[], previous: Slots = {}): Slots {
   if (/\bweekend\b/i.test(userText) && !slots.days) slots.days = 3;
   if (/\bfortnight|two weeks\b/i.test(userText)) slots.days = 14;
 
-  const iso = /\b(\d{4}-\d{2}-\d{2})\b/.exec(userText)?.[1];
-  if (iso) slots.pickupDate = iso;
+  // Read ranges in conversation order so a return date can arrive in a
+  // separate turn and a corrected range replaces the old one.
+  let datedDays: number | undefined;
+  for (const turn of turns.filter((t) => t.role === "user")) {
+    const parsed = parseRentalDates(turn.content);
+    if (!parsed) continue;
+    const earlierPickup = slots.pickupDate;
+    const returns = /\b(?:return|drop[ -]?off|until)\b/i.test(turn.content);
+    const starts = /\b(?:pick[ -]?up|start(?:ing)?|collect(?:ing)?)\b/i.test(turn.content);
+    const isReturnOnly = !parsed.dropoff && !starts && earlierPickup &&
+      (returns || (!slots.dropoffDate && earlierPickup !== parsed.pickup));
+    const range = isReturnOnly && !parsed.invalid ? makeRentalRange(earlierPickup, parsed.pickup) : parsed;
+    delete slots.invalidDates;
+    delete slots.dropoffDate;
+    if (range.pickup) slots.pickupDate = range.pickup;
+    else delete slots.pickupDate;
+    if (range.invalid) slots.invalidDates = true;
+    else if (range.dropoff) slots.dropoffDate = range.dropoff;
+    datedDays = range.days;
+  }
+  if (datedDays !== undefined) slots.days = datedDays;
 
   // A city can be where they are collecting from or where they are going. Only
   // the former is a branch: "going to Cox's Bazar" is a destination, and
@@ -240,7 +263,8 @@ export function classifyIntent(message: string, slots: Slots): Intent {
   if (/\b(human|agent|person|someone|call me|speak to|sales team|representative)\b/.test(text)) return "handoff";
 
   if (/\b[\w.+-]+@[\w-]+\.[\w.-]+\b/.test(message)) return "contact";
-  if (/\b(book it|reserve|i'?ll take|go ahead|sign me up|yes please book)\b/.test(text)) return "contact";
+  if (!/\b(?:do not|don['’]t|without)\s+(?:make (?:a )?|creating (?:a )?|actually )?(?:reserv(?:e|ation)|book(?:ing)?)\b/.test(text)
+      && /\b(book it|reserve|i'?ll take|go ahead|sign me up|yes please book)\b/.test(text)) return "contact";
 
   // Anything that is plainly a request to be shown the fleet. It outranks a
   // stray policy keyword: "what do you have with good mileage" is someone
@@ -309,11 +333,13 @@ function listCars(cars: ConciergeVehicleCard[]) {
     .join(cars.length === 2 ? " or " : ", ");
 }
 
-async function search(slots: Slots, limit = 3) {
-  const result = await executeTool("search_vehicles", {
+async function search(slots: Slots, limit = 3, tool = executeTool, dates?: { pickupDate: string; dropoffDate: string }) {
+  const result = await tool("search_vehicles", {
+    ...dates,
+    slug: dates ? slots.vehicleSlug : undefined,
     segment: slots.segment,
     seatsMin: slots.passengers,
-    priceMax: slots.budgetPerDay ? Math.round(slots.budgetPerDay * 1.15) : undefined,
+    priceMax: slots.budgetPerDay ? Math.round(slots.budgetPerDay * (dates ? 1 : 1.15)) : undefined,
     transmission: slots.transmission,
     fuel: slots.fuel,
     location: slots.location,
@@ -330,6 +356,7 @@ async function search(slots: Slots, limit = 3) {
     rating: v.rating,
     segment: v.segment,
     bodyType: v.bodyType,
+    location: v.location,
   }));
   return { cards, raw: result };
 }
@@ -352,6 +379,62 @@ function suggestionsFor(slots: Slots, cards: ConciergeVehicleCard[]): string[] {
   return [...new Set(out)].slice(0, 4);
 }
 
+type ReadOnlyConciergeReply = Omit<ConciergeReply, "engine" | "latencyMs">;
+
+/** Dated rental turns use the same read-only checks before either engine can answer. */
+export async function answerDatedRental(
+  slots: Slots,
+  intent: Intent,
+  tool = executeTool,
+): Promise<ReadOnlyConciergeReply | undefined> {
+  if (!["availability", "search", "quote"].includes(intent)) return undefined;
+  if (!slots.pickupDate && !slots.invalidDates && intent !== "availability") return undefined;
+
+  const range = slots.pickupDate && (slots.dropoffDate || slots.days)
+    ? makeRentalRange(slots.pickupDate, slots.dropoffDate ?? addRentalDays(slots.pickupDate, slots.days!))
+    : undefined;
+  const toolCalls: ConciergeReply["toolCalls"] = [];
+  const reply = (message: string, vehicles: ConciergeVehicleCard[] = []): ReadOnlyConciergeReply => ({
+    message, vehicles, suggestions: [], toolCalls, handoff: false,
+  });
+  if (slots.invalidDates || range?.invalid) {
+    return reply("Please give me a valid pick-up and return date, in that order, no more than 90 days apart.");
+  }
+  if (!range?.dropoff) {
+    return reply(slots.pickupDate
+      ? "What date will you return the car? I have your pick-up on " + slots.pickupDate + "."
+      : "What are your pick-up and return dates? I can check the fleet for that exact period.");
+  }
+
+  const dates = { pickupDate: range.pickup, dropoffDate: range.dropoff };
+  const period = "from " + range.pickup + " to " + range.dropoff + " (" + range.days + (range.days === 1 ? " day)" : " days)");
+  const found = await search(slots, 8, tool, dates);
+  toolCalls.push({ name: "search_vehicles", input: { ...slots, ...dates }, output: found.raw });
+  if (!found.raw.ok) return reply("I couldn't check the fleet right now. Please try again in a moment. No reservation was made.");
+  const cards = slots.vehicleSlug ? found.cards.filter((c) => c.slug === slots.vehicleSlug) : found.cards;
+  if (!cards.length) return reply("I checked availability " + period + ", but no vehicles match those dates and preferences. Try different dates, a different branch or a different budget. No reservation was made.");
+  const results = await Promise.all(cards.map(async (card) => {
+    const input = { slug: card.slug, ...dates };
+    return { card, input, output: await tool("check_availability", input) };
+  }));
+  for (const { input, output } of results) toolCalls.push({ name: "check_availability", input, output });
+  const free = results.flatMap(({ card, output }) => {
+    if (!output.ok) return [];
+    const data = output.data as { available: boolean; estimatedTotal: number };
+    return data.available ? [{ card, total: data.estimatedTotal }] : [];
+  }).slice(0, 3);
+  if (!free.length) {
+    if (results.some(({ output }) => !output.ok)) {
+      return reply("I couldn't confirm availability " + period + ". Please try again in a moment. No reservation was made.");
+    }
+    return reply("None of the matching vehicles I checked are available " + period + ". Try different dates or a different branch. No reservation was made.");
+  }
+  const names = free.map(({ card, total }) => card.name + " at " + money(card.pricePerDay) + "/day (estimated " + money(total) + " for this trip)");
+  return reply("I checked availability " + period + ". Available when checked: " + names.join("; ") + ". No reservation was made.", free.map(({ card, total }) => ({
+    ...card, trip: { pickup: dates.pickupDate, dropoff: dates.dropoffDate, location: card.location ?? slots.location, total },
+  })));
+}
+
 export async function rulesConcierge(
   turns: ChatTurn[],
   ctx: ToolContext,
@@ -361,6 +444,9 @@ export async function rulesConcierge(
   const intent = classifyIntent(last, slots);
   const toolCalls: ConciergeReply["toolCalls"] = [];
   const record = (name: string, input: unknown, output: unknown) => toolCalls.push({ name, input, output });
+
+  const dated = await answerDatedRental(slots, intent);
+  if (dated) return dated;
 
   switch (intent) {
     case "greeting": {
@@ -432,52 +518,6 @@ export async function rulesConcierge(
         message: `${primary.body}${follow ? `\n\nAnything else you want to check, or shall I start pulling up cars? ${follow}` : ""}`,
         vehicles: [],
         suggestions: ["Show me what's available", "What's the deposit?", "Do you do airport pickup?"],
-        toolCalls,
-        handoff: false,
-      };
-    }
-
-    case "availability": {
-      const slug = slots.vehicleSlug;
-      if (!slug) {
-        const { cards, raw } = await search(slots);
-        record("search_vehicles", slots, raw);
-        return {
-          message: cards.length
-            ? `Right now I've got ${listCars(cards)}. Which one shall I check dates for?`
-            : "Nothing in the fleet matches that combination at the moment. Widening the budget or the branch usually opens things up — which would you rather flex?",
-          vehicles: cards,
-          suggestions: suggestionsFor(slots, cards),
-          toolCalls,
-          handoff: false,
-        };
-      }
-
-      const pickup = slots.pickupDate ?? new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
-      const days = slots.days ?? 3;
-      const dropoff = new Date(new Date(pickup).getTime() + days * 86_400_000).toISOString().slice(0, 10);
-      const result = await executeTool("check_availability", { slug, pickupDate: pickup, dropoffDate: dropoff });
-      record("check_availability", { slug, pickupDate: pickup, dropoffDate: dropoff }, result);
-
-      if (!result.ok) {
-        return {
-          message: "I couldn't check that one — could you confirm the car and the dates you have in mind?",
-          vehicles: [],
-          suggestions: suggestionsFor(slots, []),
-          toolCalls,
-          handoff: false,
-        };
-      }
-
-      const data = result.data as { name: string; available: boolean; unitsFree: number; days: number; estimatedTotal: number };
-      return {
-        message: data.available
-          ? `Yes — ${data.unitsFree} ${data.unitsFree === 1 ? "unit" : "units"} of the ${data.name} ${
-              data.unitsFree === 1 ? "is" : "are"
-            } free from ${pickup} for ${data.days} days, about ${money(data.estimatedTotal)} all in. Want me to hold it?`
-          : `The ${data.name} is fully committed across those dates. I can either shift the dates by a few days or put you in something similar — which suits you better?`,
-        vehicles: [],
-        suggestions: ["Hold it for me", "Show me something similar", "What if I move the dates?"],
         toolCalls,
         handoff: false,
       };
@@ -853,6 +893,10 @@ export async function runConcierge(
   sink?: ConciergeStreamSink,
 ): Promise<ConciergeReply> {
   const started = Date.now();
+  const slots = extractSlots(turns);
+  const last = [...turns].reverse().find((t) => t.role === "user")?.content ?? "";
+  const dated = await answerDatedRental(slots, classifyIntent(last, slots));
+  if (dated) return { ...dated, engine: describeEngine(null), latencyMs: Date.now() - started };
   const provider = await resolveProviderForRequest();
 
   if (!provider) {

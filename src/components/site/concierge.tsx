@@ -11,6 +11,7 @@ type VehicleChip = {
   pricePerDay: number;
   seats: number;
   transmission: string;
+  trip?: { pickup: string; dropoff: string; location?: string; total: number };
 };
 
 type Message = {
@@ -391,7 +392,10 @@ export function Concierge() {
                     {message.vehicles.map((v) => (
                       <Link
                         key={v.slug}
-                        href={`/cars/${v.slug}`}
+                        href={v.trip ? { pathname: `/cars/${v.slug}`, query: {
+                          pickup: v.trip.pickup, dropoff: v.trip.dropoff,
+                          ...(v.trip.location ? { location: v.trip.location } : {}),
+                        }, hash: "book" } : `/cars/${v.slug}`}
                         className="flex items-center justify-between gap-3 rounded-xl border border-line bg-white px-3 py-2.5 transition-all hover:border-brand-400 hover:shadow-card"
                       >
                         <span className="min-w-0">
@@ -403,7 +407,12 @@ export function Concierge() {
                           </span>
                         </span>
                         <span className="shrink-0 text-[13px] font-bold text-brand-500">
-                          {formatCurrency(v.pricePerDay)}
+                          {v.trip ? (
+                            <>
+                              <span className="block">{formatCurrency(v.trip.total)}</span>
+                              <span className="block text-[10px] font-medium">Continue to booking</span>
+                            </>
+                          ) : formatCurrency(v.pricePerDay)}
                         </span>
                       </Link>
                     ))}

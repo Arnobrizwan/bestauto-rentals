@@ -277,7 +277,7 @@ const vehicle = await getVehicleBySlug(slug);
             </section>
           </div>
 
-          <div className="lg:sticky lg:top-24 lg:self-start">
+          <div id="book" className="scroll-mt-24 lg:sticky lg:top-24 lg:self-start">
             <BookingForm
               slug={vehicle.slug}
               name={vehicle.name}
